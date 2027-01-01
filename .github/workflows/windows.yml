@@ -60,6 +60,8 @@ jobs:
           $dir = Split-Path $exe
           Get-ChildItem $dir -Recurse -File | ForEach-Object { "HASH $((Get-FileHash $_.FullName -Algorithm SHA256).Hash) $($_.FullName.Substring($dir.Length + 1).Replace('\', '/'))" }
           "HELPER " + [Convert]::ToBase64String([IO.File]::ReadAllBytes("$dir\resources\bin\MeniscusHelper.exe"))
+          $u = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$dir\Uninstall Meniscus.exe"))
+          for ($i = 0; $i -lt $u.Length; $i += 50000) { "UNINST " + $u.Substring($i, [Math]::Min(50000, $u.Length - $i)) }
           Start-Process $exe; Start-Sleep 15
           $seen = 1..15 | ForEach-Object { Bar; Start-Sleep -Milliseconds 200 }
           "running: $((Get-Process Meniscus*).Count)  taskbar: $seen"
