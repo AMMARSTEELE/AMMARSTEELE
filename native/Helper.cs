@@ -111,14 +111,15 @@ static class Helper {
   static int own; static volatile bool hide, peek; static int padTop, padBottom;
   static readonly string StateFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Meniscus", "taskbar.txt");
 
-  static void Send(object o) { lock (OutLock) { Console.Out.Write(new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(o) + "\n"); Console.Out.Flush(); } }
+  // Console.OutputEncoding throws when there is no console window, so write to the pipe directly.
+  static readonly StreamWriter Out = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
+  static void Send(object o) { lock (OutLock) { Out.Write(new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(o) + "\n"); Out.Flush(); } }
   static Dictionary<string, object> D(params object[] kv) { var d = new Dictionary<string, object>(); for (int i = 0; i < kv.Length; i += 2) d[(string)kv[i]] = kv[i + 1]; return d; }
 
   [STAThread] static int Main(string[] a) {
     try { W.SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { }
     if (a.Length > 0 && a[0] == "--restore") { Restore(); return 0; }
     if (a.Length > 0) int.TryParse(a[0], out own);
-    Console.OutputEncoding = new UTF8Encoding(false);
     var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
     Loop(WatchWindows, 600); Loop(WatchMedia, 1500);
     string line;

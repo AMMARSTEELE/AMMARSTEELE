@@ -11,6 +11,12 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci && node node_modules/electron/install.js
       - run: npm run helper && npm test
+      - name: Helper answers
+        shell: pwsh
+        run: |
+          $o = '{"id":1,"cmd":"ping"}', '{"id":2,"cmd":"wallpaper"}', '{"id":3,"cmd":"apps"}' | node -e "const p=require('child_process').spawn('build/bin/MeniscusHelper.exe',['0']);p.stdout.pipe(process.stdout);p.stderr.pipe(process.stdout);process.stdin.pipe(p.stdin,{end:false});setTimeout(()=>p.stdin.end(),8000);p.on('exit',c=>console.log('exit',c))"
+          $o | ForEach-Object { $_.Substring(0, [Math]::Min(600, $_.Length)) }
+          if (-not ($o -match 'pong')) { exit 1 }
       - name: Drive the real app
         shell: pwsh
         run: |
@@ -18,6 +24,7 @@ jobs:
           $env:MENISCUS_SHOTS = "$pwd\shots"
           $p = Start-Process node_modules\electron\dist\electron.exe -ArgumentList '.' -PassThru
           if (-not $p.WaitForExit(150000)) { $p.Kill(); "timed out" }
+          if (Test-Path shots\b64.txt) { Get-Content shots\b64.txt; Remove-Item shots\b64.txt }
           Get-Content shots\log.txt
           if ((Get-Content shots\log.txt -Tail 1) -ne 'ALL OK') { exit 1 }
       - uses: actions/upload-artifact@v4

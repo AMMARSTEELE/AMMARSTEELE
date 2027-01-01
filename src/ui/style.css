@@ -86,3 +86,5 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:26px;height:18px;b
 .gauge{width:62px;height:62px}.gauge circle{fill:none;stroke-width:7;stroke:var(--line)}.gauge .v{stroke:var(--accent);stroke-linecap:round;transition:stroke-dashoffset .6s}.gauge text{font:650 15px Inter;fill:var(--ink);text-anchor:middle;dominant-baseline:central}.g{text-align:center;font-size:12px}
 .w textarea{width:100%;height:112px;resize:none;user-select:text;-webkit-user-select:text;box-shadow:none!important}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* blur would pull in the emptiness past the screen edge, so these panes draw slightly oversized */
+.launch .gb{transform:scale(1.12)}.bar .gb{transform:scale(1.04,1.9)}.launch .gl::before{background:rgb(var(--tint)/calc(var(--ta) + .18))}

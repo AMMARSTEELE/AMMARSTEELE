@@ -15,6 +15,10 @@ test('dock keeps pins in order, groups windows, appends unpinned', () => {
   const d = dockItems(['Microsoft.Windows.Explorer', 'gone', 'Chrome'], [{ hwnd: 1, exe: 'C:\\P\\chrome.exe' }, { hwnd: 2, exe: 'C:\\P\\chrome.exe' }, { hwnd: 3, exe: 'C:\\g\\Game.exe' }], apps);
   assert.deepEqual(d.map(x => [x.name, x.pinned, x.windows.length]), [['File Explorer', true, 0], ['Google Chrome', true, 2], ['game', false, 1]]);
 });
+test('a known app gets its own icon, not that of the process hosting it', () => {
+  const d = dockItems([], [{ hwnd: 1, aumid: 'Chrome', exe: 'C:\\W\\ApplicationFrameHost.exe' }, { hwnd: 2, exe: 'C:\\g\\Game.exe' }], apps);
+  assert.equal(d[0].exe, undefined); assert.equal(d[1].exe, 'C:\\g\\Game.exe');
+});
 test('ranking and default pins', () => {
   assert.equal(rank('chr', apps)[0].name, 'Google Chrome'); assert.deepEqual(rank('zzz', apps), []); assert.deepEqual(rank(' ', apps), []);
   assert.deepEqual(defaultPins(apps), ['Microsoft.Windows.Explorer', 'Chrome']);

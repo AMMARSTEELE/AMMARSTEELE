@@ -4,7 +4,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 exports.run = async ({ app, wins, toggle, H, helper, st, S }) => {
   const out = path.resolve(process.env.MENISCUS_SHOTS), bad = [], log = (...a) => { console.log(...a); fs.appendFileSync(path.join(out, 'log.txt'), a.join(' ') + '\n'); }; fs.mkdirSync(out, { recursive: true });
   const check = (n, v) => { log(v ? 'ok  ' : 'FAIL', n); if (!v) bad.push(n); }, js = (w, c) => wins[w].webContents.executeJavaScript(c);
-  const snap = async n => { const f = path.join(out, n + '.png'); if (process.platform === 'win32') execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -A System.Windows.Forms,System.Drawing;$b=[Windows.Forms.Screen]::PrimaryScreen.Bounds;$i=New-Object Drawing.Bitmap $b.Width,$b.Height;[Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size);$i.Save('${f}')`]); else execFileSync('import', ['-window', 'root', f]); };
+  const snap = async n => { const f = path.join(out, n + '.png'); if (process.platform === 'win32') execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -A System.Windows.Forms,System.Drawing;$b=[Windows.Forms.Screen]::PrimaryScreen.Bounds;$i=New-Object Drawing.Bitmap $b.Width,$b.Height;[Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size);$i.Save('${f}')`]); else execFileSync('import', ['-window', 'root', f]);
+    if (process.env.CI) fs.appendFileSync(path.join(out, 'b64.txt'), `IMG ${n} ${nativeImage.createFromPath(f).resize({ width: 1280 }).toJPEG(62).toString('base64')}\n`); };
   for (const n in wins) wins[n].webContents.on('console-message', e => { if (e.level === 'error') { log('console', n, e.message); bad.push('console ' + n); } });
   try {
     for (let i = 0; i < 40 && !st.apps.length; i++) await sleep(500); await sleep(3500);

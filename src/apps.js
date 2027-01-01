@@ -14,7 +14,7 @@ function dockItems(pins, windows, apps) {
   for (const w of windows) {
     const a = appFor(w, apps), id = a ? a.id : 'exe:' + w.exe;
     let it = items.find(x => x.id === id);
-    if (!it) items.push(it = { id, name: a ? a.name : base(w.exe).replace(/\.exe$/, '') || w.title, exe: w.exe, pinned: false, windows: [] });
+    if (!it) items.push(it = { id, name: a ? a.name : base(w.exe).replace(/\.exe$/, '') || w.title, exe: a ? undefined : w.exe, pinned: false, windows: [] });
     it.windows.push({ hwnd: w.hwnd, title: w.title, min: w.min });
   }
   return items;
