@@ -64,6 +64,12 @@ static class W {
   [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr h);
   [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr h, IntPtr dc);
+  public delegate void WinEvent(IntPtr hook, uint ev, IntPtr h, int obj, int child, uint th, uint t);
+  [StructLayout(LayoutKind.Sequential)] public struct MSG { public IntPtr h; public uint m; public IntPtr w, l; public uint t; public int x, y; }
+  [DllImport("user32.dll")] public static extern IntPtr SetWinEventHook(uint a, uint b, IntPtr mod, WinEvent cb, uint pid, uint th, uint f);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr CreateWindowEx(int ex, string c, string n, uint st, int x, int y, int w, int h, IntPtr p, IntPtr m, IntPtr i, IntPtr l);
+  [DllImport("user32.dll")] public static extern int GetMessage(out MSG m, IntPtr h, uint a, uint b);
+  [DllImport("user32.dll")] public static extern IntPtr DispatchMessage(ref MSG m);
   [DllImport("powrprof.dll")] public static extern bool SetSuspendState(bool hib, bool force, bool wake);
 }
 
@@ -116,11 +122,13 @@ static class Helper {
   static void Send(object o) { lock (OutLock) { Out.Write(new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(o) + "\n"); Out.Flush(); } }
   static Dictionary<string, object> D(params object[] kv) { var d = new Dictionary<string, object>(); for (int i = 0; i < kv.Length; i += 2) d[(string)kv[i]] = kv[i + 1]; return d; }
 
-  [STAThread] static int Main(string[] a) {
+  // No STA here: an STA thread that is not pumping messages stalls every system-wide broadcast.
+  [MTAThread] static int Main(string[] a) {
     try { W.SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { }
     if (a.Length > 0 && a[0] == "--restore") { Restore(); return 0; }
     if (a.Length > 0) int.TryParse(a[0], out own);
     var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
+    var pump = new Thread(Pump) { IsBackground = true }; pump.Start(); ready.WaitOne(3000);
     Loop(WatchWindows, 600); Loop(WatchMedia, 1500);
     string line;
     while ((line = input.ReadLine()) != null) {
@@ -130,7 +138,8 @@ static class Helper {
         try { Send(D("id", m["id"], "ok", true, "r", Run((string)m["cmd"], m))); }
         catch (Exception e) { Send(D("id", m["id"], "ok", false, "error", (e.InnerException ?? e).Message)); }
       });
-      t.IsBackground = true; t.SetApartmentState(ApartmentState.STA); t.Start();
+      var c = (string)m["cmd"]; // only the shell and search objects need an STA
+      t.IsBackground = true; t.SetApartmentState(c == "apps" || c == "icon" || c == "search" ? ApartmentState.STA : ApartmentState.MTA); t.Start();
       // Order matters for these; the rest may overlap.
       if ((string)m["cmd"] == "taskbar" || (string)m["cmd"] == "volume") t.Join(3000);
     }
@@ -139,7 +148,7 @@ static class Helper {
   }
   static void Loop(Action f, int ms) {
     var t = new Thread(() => { while (true) { try { f(); } catch { } Thread.Sleep(ms); } });
-    t.IsBackground = true; t.SetApartmentState(ApartmentState.STA); t.Start();
+    t.IsBackground = true; t.SetApartmentState(ApartmentState.MTA); t.Start();
   }
 
   static object Run(string cmd, Dictionary<string, object> m) {
@@ -150,6 +159,7 @@ static class Helper {
       case "ping": return "pong";
       case "taskbar": padTop = n("top"); padBottom = n("bottom"); peek = (bool)m["peek"]; if ((bool)m["hide"]) Hide(); else { hide = false; Restore(); } return TaskbarVisible();
       case "taskbarVisible": return TaskbarVisible();
+      case "workarea": var wa = Work(); return new[] { wa.L, wa.T, wa.R, wa.B };
       case "apps": return Apps();
       case "icon": return Icon(s("app"), s("out"), n("size"));
       case "activate": Activate(h()); return true;
@@ -190,12 +200,32 @@ static class Helper {
     if (peek) { if (BarState() != 0) BarState(0); if (!W.IsWindowVisible(t)) W.ShowWindow(t, 5); return; }
     if (BarState() != 1) BarState(1); // Explorer shows the bar again after every state change, so change it only once
     if (W.IsWindowVisible(t)) W.ShowWindow(t, 0);
-    var want = new W.RECT { L = 0, T = padTop, R = W.GetSystemMetrics(0), B = W.GetSystemMetrics(1) - padBottom };
-    var c = Work();
-    if (c.L != want.L || c.T != want.T || c.R != want.R || c.B != want.B) W.SpiRect(0x2F, 0, ref want, 2);
+    if (t != hooked) { hooked = t; barKey = ""; } // Explorer restarted and forgot our reservations
+    Reserve();
+  }
+  // Two invisible "app bars" ask Windows to keep maximised windows clear of the menu bar and dock.
+  static readonly IntPtr[] bars = new IntPtr[2]; static readonly bool[] added = new bool[2]; static string barKey = ""; static IntPtr hooked;
+  static readonly ManualResetEvent ready = new ManualResetEvent(false); static W.WinEvent onShow;
+  static W.APPBARDATA Bar(int i) { var d = new W.APPBARDATA { hWnd = bars[i], msg = 0x8001, edge = i == 0 ? 1u : 3u }; d.cbSize = Marshal.SizeOf(d); return d; }
+  static void Reserve() {
+    int w = W.GetSystemMetrics(0), h = W.GetSystemMetrics(1); var key = padTop + " " + padBottom + " " + w + " " + h; if (key == barKey) return;
+    if (barKey == "") added[0] = added[1] = false; barKey = key;
+    for (int i = 0; i < 2; i++) {
+      var d = Bar(i); int pad = i == 0 ? padTop : padBottom;
+      if (added[i] && pad == 0) { W.SHAppBarMessage(1, ref d); added[i] = false; } if (pad == 0) continue;
+      if (!added[i]) { W.SHAppBarMessage(0, ref d); added[i] = true; }
+      d.rc = i == 0 ? new W.RECT { L = 0, T = 0, R = w, B = pad } : new W.RECT { L = 0, T = h - pad, R = w, B = h }; W.SHAppBarMessage(3, ref d);
+    }
+  }
+  static void Unreserve() { for (int i = 0; i < 2; i++) if (added[i]) { var d = Bar(i); W.SHAppBarMessage(1, ref d); added[i] = false; } barKey = ""; }
+  static void Pump() {
+    for (int i = 0; i < 2; i++) bars[i] = W.CreateWindowEx(0x80, "Static", "Meniscus space", 0x80000000, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+    onShow = (k, e, h, o, c, th, tm) => { if (o == 0 && hide && !peek && h == Tray()) W.ShowWindow(h, 0); }; // the moment Explorer shows it, hide it
+    W.SetWinEventHook(0x8002, 0x8002, IntPtr.Zero, onShow, 0, 0, 2); ready.Set();
+    W.MSG m; while (W.GetMessage(out m, IntPtr.Zero, 0, 0) > 0) W.DispatchMessage(ref m);
   }
   static void Restore() {
-    var t = Tray();
+    Unreserve(); var t = Tray();
     if (File.Exists(StateFile)) {
       try {
         var p = File.ReadAllText(StateFile).Split(' ').Select(int.Parse).ToArray();
