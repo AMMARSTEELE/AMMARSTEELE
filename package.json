@@ -1,0 +1,45 @@
+{
+  "name": "meniscus",
+  "productName": "Meniscus",
+  "version": "0.1.0",
+  "description": "A glass dock, menu bar, search, control center and desktop widgets for Windows 11",
+  "author": "ammarsteele",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "helper": "node scripts/build-helper.js",
+    "test": "node --test test/*.test.js",
+    "dist": "npm run helper && electron-builder --win --publish never"
+  },
+  "build": {
+    "appId": "com.ammarsteele.meniscus",
+    "files": [
+      "src/**",
+      "assets/**"
+    ],
+    "extraResources": [
+      {
+        "from": "build/bin",
+        "to": "bin"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "artifactName": "Meniscus-Setup.exe",
+      "include": "scripts/installer.nsh"
+    }
+  },
+  "devDependencies": {
+    "@fontsource-variable/inter": "^6.0.3",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
+    "lucide-static": "^1.98.0"
+  }
+}

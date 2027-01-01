@@ -1,0 +1,51 @@
+name: Windows build
+on: { push: {}, workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci && node node_modules/electron/install.js
+      - run: npm run helper && npm test
+      - name: Drive the real app
+        shell: pwsh
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "resolution: $_" }
+          $env:MENISCUS_SHOTS = "$pwd\shots"
+          $p = Start-Process node_modules\electron\dist\electron.exe -ArgumentList '.' -PassThru
+          if (-not $p.WaitForExit(150000)) { $p.Kill(); "timed out" }
+          Get-Content shots\log.txt
+          if ((Get-Content shots\log.txt -Tail 1) -ne 'ALL OK') { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screenshots, path: shots }
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run dist
+      - name: Install it, crash it, check the taskbar returns
+        shell: pwsh
+        run: |
+          Add-Type '[DllImport("user32.dll")] public static extern System.IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);' -Name U -Namespace W
+          function Bar { [W.U]::IsWindowVisible([W.U]::FindWindow('Shell_TrayWnd', [NullString]::Value)) }
+          "taskbar before: $(Bar)"
+          Start-Process dist\Meniscus-Setup.exe -ArgumentList '/S' -Wait
+          $exe = "$env:LOCALAPPDATA\Programs\meniscus\Meniscus.exe"
+          if (-not (Test-Path $exe)) { Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Depth 1; exit 1 }
+          Start-Process $exe; Start-Sleep 15
+          "running: $((Get-Process Meniscus*).Count)  taskbar: $(Bar)"
+          if (Bar) { "taskbar was not replaced"; exit 1 }
+          Stop-Process -Name Meniscus -Force; Start-Sleep 5
+          "after crash, taskbar: $(Bar)"
+          if (-not (Bar)) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with: { name: Meniscus-Setup, path: dist/Meniscus-Setup.exe }
