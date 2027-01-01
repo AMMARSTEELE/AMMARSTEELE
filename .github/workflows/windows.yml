@@ -49,8 +49,9 @@ jobs:
           $exe = "$env:LOCALAPPDATA\Programs\meniscus\Meniscus.exe"
           if (-not (Test-Path $exe)) { Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Depth 1; exit 1 }
           Start-Process $exe; Start-Sleep 15
-          "running: $((Get-Process Meniscus*).Count)  taskbar: $(Bar)"
-          if (Bar) { "taskbar was not replaced"; exit 1 }
+          $seen = 1..15 | ForEach-Object { Bar; Start-Sleep -Milliseconds 200 }
+          "running: $((Get-Process Meniscus*).Count)  taskbar: $seen"
+          if ($seen -contains $true) { "taskbar was not replaced"; exit 1 }
           Stop-Process -Name Meniscus -Force; Start-Sleep 5
           "after crash, taskbar: $(Bar)"
           if (-not (Bar)) { exit 1 }

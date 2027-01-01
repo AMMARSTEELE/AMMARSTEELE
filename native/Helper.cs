@@ -149,6 +149,7 @@ static class Helper {
     switch (cmd) {
       case "ping": return "pong";
       case "taskbar": padTop = n("top"); padBottom = n("bottom"); peek = (bool)m["peek"]; if ((bool)m["hide"]) Hide(); else { hide = false; Restore(); } return TaskbarVisible();
+      case "taskbarVisible": return TaskbarVisible();
       case "apps": return Apps();
       case "icon": return Icon(s("app"), s("out"), n("size"));
       case "activate": Activate(h()); return true;
@@ -180,13 +181,15 @@ static class Helper {
       var w = Work(); Directory.CreateDirectory(Path.GetDirectoryName(StateFile));
       File.WriteAllText(StateFile, string.Join(" ", new[] { BarState(), w.L, w.T, w.R, w.B }));
     }
-    hide = true; Enforce();
+    hide = true;
+    for (int i = 0; i < 8; i++) { Enforce(); if (peek) break; Thread.Sleep(120); }
   }
   static void Enforce() {
     if (!hide) return;
     var t = Tray(); if (t == IntPtr.Zero) return;
-    if (peek) { if (!W.IsWindowVisible(t)) { BarState(0); W.ShowWindow(t, 5); } return; }
-    if (W.IsWindowVisible(t)) { BarState(1); W.ShowWindow(t, 0); }
+    if (peek) { if (BarState() != 0) BarState(0); if (!W.IsWindowVisible(t)) W.ShowWindow(t, 5); return; }
+    if (BarState() != 1) BarState(1); // Explorer shows the bar again after every state change, so change it only once
+    if (W.IsWindowVisible(t)) W.ShowWindow(t, 0);
     var want = new W.RECT { L = 0, T = padTop, R = W.GetSystemMetrics(0), B = W.GetSystemMetrics(1) - padBottom };
     var c = Work();
     if (c.L != want.L || c.T != want.T || c.R != want.R || c.B != want.B) W.SpiRect(0x2F, 0, ref want, 2);

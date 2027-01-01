@@ -9,13 +9,14 @@ exports.run = async ({ app, wins, toggle, H, helper, st, S }) => {
   for (const n in wins) wins[n].webContents.on('console-message', e => { if (e.level === 'error') { log('console', n, e.message); bad.push('console ' + n); } });
   try {
     for (let i = 0; i < 40 && !st.apps.length; i++) await sleep(500); await sleep(3500);
+    for (const w of st.windows) await helper.call('minimize', { hwnd: w.hwnd }); await sleep(1200);
     check('apps listed: ' + st.apps.length, st.apps.length > 3); check('wallpaper read', st.wall); check('dock drew items', await js('dock', 'document.querySelectorAll(".it img").length') > 0); check('widgets drew', await js('widgets', 'document.querySelectorAll(".w").length') === 5); await snap('1-desktop');
     for (const [n, q] of [['control', '.tile'], ['menu', 'button'], ['settings', '.card']]) { toggle(n, true); await sleep(900); check(n + ' drew', await js(n, `document.querySelectorAll(${JSON.stringify(q)}).length`) > 0); await snap('2-' + n); H.hide(n); }
     toggle('search', true); await sleep(300); await js('search', 'document.querySelector("input").value=' + JSON.stringify(process.platform === 'win32' ? 'note' : 'disc') + ';document.querySelector("input").dispatchEvent(new Event("input"))'); await sleep(1500); check('search found apps', await js('search', 'document.querySelectorAll(".res>div").length') > 1); await snap('3-search'); H.hide('search');
     toggle('launchpad', true); await sleep(2500); check('launchpad drew', await js('launchpad', 'document.querySelectorAll(".grid button").length') > 3); await snap('4-launchpad'); H.hide('launchpad');
     for (const t of ['pink', 'black', 'blue']) { H.set({ theme: t, tinted: t !== 'blue' }); if (process.platform === 'win32') await H.wallpaper(t); await sleep(process.platform === 'win32' ? 5000 : 900); await snap('5-' + t); }
     if (process.platform === 'win32') {
-      const vis = async () => !!(await helper.call('taskbar', { hide: S.replaceTaskbar, peek: st.peek, top: 34, bottom: 86 }));
+      const vis = async () => { const r = []; for (let i = 0; i < 12; i++) { r.push(await helper.call('taskbarVisible')); await sleep(200); } log('info taskbar', r.join(' ')); return r.some(Boolean); };
       check('taskbar hidden', !await vis()); await H.peek(); await sleep(900); check('peek shows taskbar', await vis()); await H.peek(); await sleep(900); check('hidden again', !await vis());
       const np = st.apps.find(a => a.name === 'Notepad') || st.apps.find(a => a.name === 'File Explorer'); H.launch(np.id); await sleep(6000); const open = () => st.windows.length; log('windows', JSON.stringify(st.windows)); check('launched ' + np.name, open() > 0);
       const d = require('../src/apps').dockItems([np.id], st.windows, st.apps)[0]; check('window matched to its app', d.windows.length > 0); await snap('6-window');

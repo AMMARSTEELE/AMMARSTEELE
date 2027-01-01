@@ -14,6 +14,7 @@ const DEFAULT = {
   widgets: { clock: { on: true, x: 32, y: 32 }, weather: { on: true, x: 216, y: 32 }, calendar: { on: true, x: 32, y: 216 }, music: { on: true, x: 32, y: 400 }, system: { on: true, x: 216, y: 216 }, battery: { on: false, x: 400, y: 32 }, notes: { on: false, x: 400, y: 216 } },
 };
 const THEMES = ['silver', 'blue', 'pink', 'black'];
+const FIRST = !fs.existsSync(CFG);
 const S = (() => { let j = {}; try { j = JSON.parse(fs.readFileSync(CFG, 'utf8')); } catch {} const w = { ...DEFAULT.widgets }; for (const k in w) w[k] = { ...w[k], ...(j.widgets || {})[k] }; return { ...DEFAULT, ...j, widgets: w }; })();
 let saveT; const writeCfg = () => { fs.writeFileSync(CFG + '.tmp', JSON.stringify(S, null, 2)); fs.renameSync(CFG + '.tmp', CFG); };
 const save = () => { clearTimeout(saveT); saveT = setTimeout(writeCfg, 300); };
@@ -154,7 +155,7 @@ const H = {
   async search(q) {
     q = String(q).slice(0, 200); const out = [], c = calc(q);
     if (c !== null) out.push({ kind: 'calc', name: c.toLocaleString('en-US', { maximumFractionDigits: 10 }), sub: q.trim(), value: String(c) });
-    for (const a of rank(q, st.apps)) out.push({ kind: 'app', id: a.id, name: a.name, sub: 'App', icon: await icon(a.id) });
+    for (const a of rank(q, st.apps)) out.push({ kind: 'app', id: a.id, name: a.name, sub: 'App', icon: st.icons[a.id] || null });
     for (const a of rank(q, ACTIONS.map(x => ({ name: x[0], id: x[1] })), 3)) out.push({ kind: 'action', id: a.id, name: a.name, sub: 'Action' });
     return out;
   },
@@ -203,7 +204,7 @@ ipcMain.handle('call', async (e, cmd, arg) => {
 ipcMain.on('hit', (e, v) => { const w = BrowserWindow.fromWebContents(e.sender); if (w && [wins.bar, wins.dock, wins.widgets].includes(w)) w.setIgnoreMouseEvents(!v, { forward: true }); });
 
 helper.on('windows', m => {
-  st.windows = m.list; st.fg = m.fg; dockIcons();
+  st.windows = m.list; if (!m.fgOwn) st.fg = m.fg; dockIcons();
   if (m.full !== st.full) { st.full = m.full; for (const n of ['bar', 'dock']) m.full ? wins[n].hide() : (wins[n].showInactive(), wins[n].setAlwaysOnTop(true, 'pop-up-menu')); }
   push();
 });
@@ -216,6 +217,7 @@ app.on('before-quit', async e => {
   clearTimeout(saveT); try { writeCfg(); } catch {} globalShortcut.unregisterAll(); await helper.stop(); quitting = 'done'; app.quit();
 });
 app.whenReady().then(async () => {
+  if (FIRST) for (const w of Object.values(S.widgets)) w.x = disp().bounds.width - 32 - 352 - 32 + w.x - (w.x >= 400 ? 552 : 0); // right side, clear of the desktop icons
   helper.start(); await taskbar(); await loadWall();
   for (const n of ['widgets', 'dock', 'bar']) overlay(n);
   for (const n of ['control', 'menu', 'search', 'launchpad', 'settings']) panel(n);
