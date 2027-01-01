@@ -36,6 +36,10 @@ jobs:
           if (Test-Path shots\b64.txt) { Get-Content shots\b64.txt; Remove-Item shots\b64.txt }
           Get-Content shots\log.txt
           if ((Get-Content shots\log.txt -Tail 1) -ne 'ALL OK') { exit 1 }
+      - name: Window regions
+        if: always()
+        shell: pwsh
+        run: node_modules\electron\dist\electron.exe test\shape.js | Out-String
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screenshots, path: shots }
@@ -91,6 +95,10 @@ jobs:
           "usage cpu: $([Math]::Round(($b - $a) / 20 / $n * 100, 2))% of $n threads, $([Math]::Round(($b - $a) / 20 * 100, 1))% of one"
           foreach ($q in Get-CimInstance Win32_Process -Filter "Name like 'Meniscus%'") { $g = Get-Process -Id $q.ProcessId; $t = if ($q.CommandLine -match '--type=(\S+)') { $Matches[1] } else { 'main' }; "usage $($q.Name) $t private $([Math]::Round($g.PrivateMemorySize64/1MB)) MB, resident $([Math]::Round($g.WorkingSet64/1MB)) MB, cpu $([Math]::Round($g.CPU,1)) s" }
           "usage total private $([Math]::Round((Get-Process Meniscus* | Measure-Object PrivateMemorySize64 -Sum).Sum/1MB)) MB"
+          # A 500 Hz mouse moving over an empty part of the desktop for 8 seconds
+          Add-Type 'using System;using System.Diagnostics;using System.Runtime.InteropServices;public class Mouse{[DllImport("user32.dll")]static extern void mouse_event(uint f,int x,int y,uint d,IntPtr e);[DllImport("user32.dll")]static extern bool SetCursorPos(int x,int y);public static int Run(int hz,int secs){SetCursorPos(500,400);var w=Stopwatch.StartNew();int n=0;while(w.ElapsedMilliseconds<secs*1000){if(w.ElapsedTicks>=(long)n*Stopwatch.Frequency/hz){mouse_event(1,(n/100)%2==0?2:-2,0,0,IntPtr.Zero);n++;}}return n;}}'
+          $a = Cpu; $n1 = [Mouse]::Run(500, 8); $b = Cpu
+          "usage while mouse moves: $([Math]::Round(($b - $a) / 8 * 100, 1))% of one core ($n1 moves)"
           "usage disk $([Math]::Round((Get-ChildItem (Split-Path $exe) -Recurse | Measure-Object Length -Sum).Sum/1MB)) MB"
           Stop-Process -Name Meniscus -Force; Start-Sleep 5
           "after crash, taskbar: $(Bar)"
