@@ -1,0 +1,11 @@
+name: Try
+on: { push: { paths: ['test/try/**'] } }
+permissions: { contents: read }
+jobs:
+  try:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: test\try\winkey.ps1
