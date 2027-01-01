@@ -272,10 +272,12 @@ static class Helper {
     }, IntPtr.Zero);
     foreach (var k in exes.Keys.Where(x => !pids.Contains(x)).ToList()) exes.Remove(k); // pids get reused
     uint fp = 0; if (fg != IntPtr.Zero) W.GetWindowThreadProcessId(fg, out fp);
-    W.RECT r; bool full = false; var fc = fg == IntPtr.Zero ? "" : Cls(fg);
-    if (fp != 0 && fp != own && fc != "Progman" && fc != "WorkerW" && fc != "Windows.UI.Core.CoreWindow" && fc != "XamlExplorerHostIslandWindow" && W.GetWindowRect(fg, out r))
-      full = r.L <= 0 && r.T <= 0 && r.R >= W.GetSystemMetrics(0) && r.B >= W.GetSystemMetrics(1);
-    var o = D("ev", "windows", "list", list, "fg", fg.ToInt64(), "fgOwn", fp == own, "full", full);
+    W.RECT r; bool full = false, covered = false; var fc = fg == IntPtr.Zero ? "" : Cls(fg);
+    if (fp != 0 && fp != own && fc != "Progman" && fc != "WorkerW" && fc != "Windows.UI.Core.CoreWindow" && fc != "XamlExplorerHostIslandWindow" && W.GetWindowRect(fg, out r)) {
+      int sw = W.GetSystemMetrics(0), sh = W.GetSystemMetrics(1); full = r.L <= 0 && r.T <= 0 && r.R >= sw && r.B >= sh;
+      covered = r.L <= 0 && r.T <= padTop && r.R >= sw && r.B >= sh - padBottom; // maximised: the widgets cannot be seen
+    }
+    var o = D("ev", "windows", "list", list, "fg", fg.ToInt64(), "fgOwn", fp == own, "full", full, "covered", covered);
     var s = J.Serialize(o); if (s != last) { last = s; Send(o); }
   }
   static void Activate(IntPtr h) {
@@ -368,7 +370,7 @@ static class Helper {
   }
 
   // ---- Now playing ----
-  static string mKey = "-";
+  static string mKey = "-", track, artCache; static int artTries;
   static void WatchMedia() {
     const string N = "Windows.Media.Control.GlobalSystemMediaTransportControlsSession";
     var mt = Rt.T(N + "Manager", "Windows.Media.Control"); if (mt == null) { Thread.Sleep(60000); return; }
@@ -378,12 +380,13 @@ static class Helper {
     var p = Rt.Wait(st.GetMethod("TryGetMediaPropertiesAsync").Invoke(s, null), pt);
     var title = (string)Rt.P(pt, p, "Title"); var artist = (string)Rt.P(pt, p, "Artist");
     bool playing = Rt.P(bt, st.GetMethod("GetPlaybackInfo").Invoke(s, null), "PlaybackStatus").ToString() == "Playing";
-    string art = null; var key = title + "|" + artist + "|" + playing;
-    try {
+    if (track != title + "|" + artist) { track = title + "|" + artist; artCache = null; artTries = 0; }
+    string art = artCache; var key = track + "|" + playing;
+    if (artTries++ < 4) try { // players often publish the cover a moment after the title; after that it will not change
       var th = Rt.P(pt, p, "Thumbnail");
       if (th != null) {
         var rt = Rt.T("Windows.Storage.Streams.IRandomAccessStreamReference", "Windows.Storage.Streams"); var wt = Rt.T("Windows.Storage.Streams.IRandomAccessStreamWithContentType", "Windows.Storage.Streams");
-        using (var str = Rt.AsStream(Rt.Wait(rt.GetMethod("OpenReadAsync").Invoke(th, null), wt))) using (var ms = new MemoryStream()) { str.CopyTo(ms); art = Convert.ToBase64String(ms.ToArray()); }
+        using (var str = Rt.AsStream(Rt.Wait(rt.GetMethod("OpenReadAsync").Invoke(th, null), wt))) using (var ms = new MemoryStream()) { str.CopyTo(ms); art = artCache = Convert.ToBase64String(ms.ToArray()); }
       }
     } catch { }
     key += art == null ? 0 : art.Length;

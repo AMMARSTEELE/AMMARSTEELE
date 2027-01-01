@@ -30,7 +30,7 @@ jobs:
         shell: pwsh
         run: |
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "resolution: $_" }
-          $env:MENISCUS_SHOTS = "$pwd\shots"
+          $env:MENISCUS_SHOTS = "$pwd\shots"; $env:MENISCUS_IDLE = "1500"
           $p = Start-Process node_modules\electron\dist\electron.exe -ArgumentList '.' -PassThru
           if (-not $p.WaitForExit(150000)) { $p.Kill(); "timed out" }
           if (Test-Path shots\b64.txt) { Get-Content shots\b64.txt; Remove-Item shots\b64.txt }

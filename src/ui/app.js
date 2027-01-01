@@ -9,7 +9,7 @@ const ic = n => svg(ICONS[n] || '', 'class="i" viewBox="0 0 24 24" aria-hidden="
 const btn = (label, icon, fn, cls) => h('button', { 'aria-label': label, title: label, class: cls, onclick: fn }, ic(icon));
 const put = (el, ...kids) => el.replaceChildren(...kids.flat().filter(Boolean));
 const text = (el, t) => { if (el.textContent !== t) el.textContent = t; };
-const artSrc = (el, m) => { const a = m && m.art; if (el._a !== a) { el._a = a; el.style.backgroundImage = a ? `url(data:image/*;base64,${a})` : ''; } };
+const artSrc = (el, m) => { const a = m && m.art; if (el._a !== a) { el._a = a; el.style.backgroundImage = a ? `url("${a}")` : ''; } };
 const plate = (src, name) => { const p = h('div', { class: 'plate' }); if (src) p.append(h('img', { src, alt: '' })); else p.append(h('span', {}, (name || '?')[0].toUpperCase())); return p; };
 const mediaCtl = () => { const pl = btn('Play or pause', 'play', () => call('media', 'play')); const c = h('div', { class: 'ctl' }, btn('Previous', 'skip-back', () => call('media', 'prev')), pl, btn('Next', 'skip-forward', () => call('media', 'next'))); c.sync = p => { if (c._p !== p) { c._p = p; put(pl, ic(p ? 'pause' : 'play')); } }; return c; };
 let S, batt = null; const now = () => new Date();
@@ -138,7 +138,7 @@ const V = {
       notes(e) { const i = h('textarea', { placeholder: 'Write something…', 'aria-label': 'Notes' }); let q; e.append(h('h3', {}, 'Notes'), i); i.addEventListener('pointerdown', () => call('typing', true)); i.addEventListener('input', () => { clearTimeout(q); q = setTimeout(() => call('set', { notes: i.value }), 400); }); addEventListener('blur', () => { i.blur(); call('typing', false); }); return () => { if (document.activeElement !== i) i.value = S.settings.notes; }; },
     };
     const sync = () => {
-      if (!S) return;
+      if (!S || S.covered) return; // nobody can see the widgets
       for (const id in mk) {
         const cfg = S.settings.widgets[id]; let e = els[id]; if (!cfg.on) { if (e) { e.remove(); delete els[id]; Glass.all(); } continue; }
         if (!e) {
@@ -157,7 +157,7 @@ const V = {
 };
 
 const update = V[VIEW]();
-os.on(s => { S = s; const d = document.documentElement; d.dataset.theme = s.settings.theme; d.toggleAttribute('data-tinted', s.settings.tinted); d.style.setProperty('--ta', s.settings.theme === 'black' ? (s.lum < .35 ? .42 : .68) : s.lum > .6 ? .36 : .7); Glass.setEnv(s); if (s.opened) { const p = root.firstElementChild; p.style.animation = 'none'; p.offsetWidth; p.style.animation = ''; } update && update(); });
+os.on(s => { S = s; const d = document.documentElement; d.dataset.theme = s.settings.theme; d.toggleAttribute('data-tinted', s.settings.tinted); d.style.setProperty('--ta', s.settings.theme === 'black' ? (s.lum < .35 ? .42 : .68) : s.lum > .6 ? .36 : .7); d.toggleAttribute('data-paused', s.full || (VIEW === 'widgets' && s.covered)); Glass.setEnv(s); if (s.opened) { const p = root.firstElementChild; p.style.animation = 'none'; p.offsetWidth; p.style.animation = ''; } update && update(); });
 if (['bar', 'dock', 'widgets'].includes(VIEW)) { let was = false; const hit = v => { if (v !== was) { was = v; os.hit(v); } }; addEventListener('mousemove', e => hit(e.buttons > 0 || !!document.elementFromPoint(e.clientX, e.clientY)?.closest('.hit'))); document.addEventListener('mouseleave', () => hit(false)); }
 else addEventListener('keydown', e => { if (e.key === 'Escape') call('hide', VIEW); });
 navigator.getBattery?.().then(b => { batt = b; }).catch(() => {}); call('ready');
