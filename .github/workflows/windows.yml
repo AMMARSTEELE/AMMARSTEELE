@@ -17,6 +17,15 @@ jobs:
           $o = '{"id":1,"cmd":"ping"}', '{"id":2,"cmd":"wallpaper"}', '{"id":3,"cmd":"apps"}' | node -e "const p=require('child_process').spawn('build/bin/MeniscusHelper.exe',['0']);p.stdout.pipe(process.stdout);p.stderr.pipe(process.stdout);process.stdin.pipe(p.stdin,{end:false});setTimeout(()=>p.stdin.end(),8000);p.on('exit',c=>console.log('exit',c))"
           $o | ForEach-Object { $_.Substring(0, [Math]::Min(600, $_.Length)) }
           if (-not ($o -match 'pong')) { exit 1 }
+      - name: File search answers when Windows Search is on
+        shell: pwsh
+        run: |
+          "before: $((Get-Service WSearch).Status) $((Get-Service WSearch).StartType)"
+          Set-Service WSearch -StartupType Manual; Start-Service WSearch; Start-Sleep 12
+          "after: $((Get-Service WSearch).Status)"
+          $o = '{"id":1,"cmd":"search","q":"e"}', '{"id":2,"cmd":"search","q":"desktop"}' | node -e "const p=require('child_process').spawn('build/bin/MeniscusHelper.exe',['0']);p.stdout.pipe(process.stdout);process.stdin.pipe(p.stdin,{end:false});setTimeout(()=>p.stdin.end(),6000)"
+          $o = @($o | Where-Object { $_ -match '"id":2' }); "search: $o"
+          if (-not ($o -match '"ok":true')) { exit 1 }
       - name: Drive the real app
         shell: pwsh
         run: |
