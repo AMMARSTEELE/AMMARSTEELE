@@ -61,6 +61,14 @@ jobs:
           $seen = 1..15 | ForEach-Object { Bar; Start-Sleep -Milliseconds 200 }
           "running: $((Get-Process Meniscus*).Count)  taskbar: $seen"
           if ($seen -contains $true) { "taskbar was not replaced"; exit 1 }
+          Start-Sleep 20
+          function Cpu { (Get-Process Meniscus* | Measure-Object CPU -Sum).Sum }
+          $a = Cpu; Start-Sleep 20; $b = Cpu
+          $n = (Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors
+          "usage cpu: $([Math]::Round(($b - $a) / 20 / $n * 100, 2))% of $n threads, $([Math]::Round(($b - $a) / 20 * 100, 1))% of one"
+          foreach ($q in Get-CimInstance Win32_Process -Filter "Name like 'Meniscus%'") { $g = Get-Process -Id $q.ProcessId; $t = if ($q.CommandLine -match '--type=(\S+)') { $Matches[1] } else { 'main' }; "usage $($q.Name) $t private $([Math]::Round($g.PrivateMemorySize64/1MB)) MB, resident $([Math]::Round($g.WorkingSet64/1MB)) MB, cpu $([Math]::Round($g.CPU,1)) s" }
+          "usage total private $([Math]::Round((Get-Process Meniscus* | Measure-Object PrivateMemorySize64 -Sum).Sum/1MB)) MB"
+          "usage disk $([Math]::Round((Get-ChildItem (Split-Path $exe) -Recurse | Measure-Object Length -Sum).Sum/1MB)) MB"
           Stop-Process -Name Meniscus -Force; Start-Sleep 5
           "after crash, taskbar: $(Bar)"
           if (-not (Bar)) { exit 1 }
