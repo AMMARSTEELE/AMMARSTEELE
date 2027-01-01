@@ -88,3 +88,4 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:26px;height:18px;b
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 /* blur would pull in the emptiness past the screen edge, so these panes draw slightly oversized */
 .launch .gb{transform:scale(1.12)}.bar .gb{transform:scale(1.04,1.9)}.launch .gl::before{background:rgb(var(--tint)/calc(var(--ta) + .18))}
+::-webkit-scrollbar{width:8px}::-webkit-scrollbar-thumb{background:var(--line);border-radius:8px}

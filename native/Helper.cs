@@ -397,8 +397,12 @@ static class Helper {
     dynamic con = Activator.CreateInstance(Type.GetTypeFromProgID("ADODB.Connection"));
     con.Open("Provider=Search.CollatorDSO;Extended Properties='Application=Windows';");
     try {
-      dynamic rs = con.Execute("SELECT TOP 8 System.ItemNameDisplay, System.ItemPathDisplay FROM SystemIndex WHERE scope='file:' AND System.FileName LIKE '%" + q + "%' ORDER BY System.DateModified DESC");
-      while (!rs.EOF) { r.Add(D("name", rs.Fields.Item(0).Value as string, "path", rs.Fields.Item(1).Value as string)); rs.MoveNext(); }
+      dynamic rs = con.Execute("SELECT TOP 60 System.ItemNameDisplay, System.ItemPathDisplay FROM SystemIndex WHERE scope='file:' AND System.FileName LIKE '%" + q + "%' ORDER BY System.DateModified DESC");
+      while (!rs.EOF && r.Count < 8) {
+        var path = rs.Fields.Item(1).Value as string; // skip app internals; Start menu entries already show up as apps
+        if (path != null && path.IndexOf("\\AppData\\", StringComparison.OrdinalIgnoreCase) < 0 && path.IndexOf("\\Start Menu\\", StringComparison.OrdinalIgnoreCase) < 0) r.Add(D("name", rs.Fields.Item(0).Value as string, "path", path));
+        rs.MoveNext();
+      }
     } finally { con.Close(); }
     return r;
   }

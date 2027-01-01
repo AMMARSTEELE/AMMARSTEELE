@@ -5,6 +5,7 @@ const { Helper } = require('./helper'), { calc } = require('./calc'), { dockItem
 const WIN = process.platform === 'win32', ROOT = path.join(__dirname, '..');
 if (process.env.MENISCUS_DATA) app.setPath('userData', process.env.MENISCUS_DATA);
 if (!app.requestSingleInstanceLock()) app.exit();
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion'); // otherwise widgets freeze after the launcher has covered them
 const DATA = app.getPath('userData'), ICONS = path.join(DATA, 'icons'), CFG = path.join(DATA, 'settings.json');
 fs.mkdirSync(ICONS, { recursive: true });
 
@@ -43,7 +44,7 @@ function bounds(name) {
 function make(name, o = {}) {
   const w = wins[name] = new BrowserWindow({
     ...bounds(name), show: false, frame: false, transparent: true, resizable: false, maximizable: false, minimizable: false, fullscreenable: false, skipTaskbar: true, hasShadow: false, roundedCorners: false, title: 'Meniscus ' + name,
-    icon: path.join(ROOT, 'assets/icon.png'), ...o, webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, backgroundThrottling: !['bar', 'dock'].includes(name) },
+    icon: path.join(ROOT, 'assets/icon.png'), ...o, webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, backgroundThrottling: !['bar', 'dock', 'widgets'].includes(name) },
   });
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); w.webContents.on('will-navigate', e => e.preventDefault());
   w.loadFile(path.join(__dirname, 'ui/index.html'), { query: { view: name } });
