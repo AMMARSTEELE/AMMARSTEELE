@@ -12,11 +12,22 @@ Open the latest passing **Windows build** under the Actions tab, download **Meni
 |---|---|
 | Alt + Space | Search apps, files, sums and the web (Ctrl + Space if another app has Alt + Space) |
 | Ctrl + Alt + T | Show or hide the real taskbar, for tray icons |
+| Ctrl + Alt + M | Step through the modes |
 | Ctrl + Alt + Q | Quit and put the taskbar back |
 | Right-click a Dock icon | Keep, remove, pick or close windows |
 | Drag a widget | Move it. Right-click to remove it |
 
 If the taskbar is ever missing, run `MeniscusHelper.exe --restore` from `%LOCALAPPDATA%\Programs\meniscus\resources\bin`, or start Meniscus and quit it.
+
+## Modes
+
+| | |
+|---|---|
+| Focus | Leaves only the clock and a timer and hides the Dock until needed. The glass fills as the session goes on. |
+| Gaming | Closes the widgets and turns off glass effects and animation. |
+| Battery saver | Keeps everything on screen without effects or animation. Turns on by itself at 20%. |
+
+Widgets also stop drawing whenever a maximised or full-screen window covers them, and panels are unloaded a minute after you close them.
 
 ## Limits
 

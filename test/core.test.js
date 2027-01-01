@@ -23,3 +23,11 @@ test('ranking and default pins', () => {
   assert.equal(rank('chr', apps)[0].name, 'Google Chrome'); assert.deepEqual(rank('zzz', apps), []); assert.deepEqual(rank(' ', apps), []);
   assert.deepEqual(defaultPins(apps), ['Microsoft.Windows.Explorer', 'Chrome']);
 });
+test('wallpaper colors stay readable whatever the picture', () => {
+  const { dominant, palette, contrast } = require('../src/palette'), nums = c => c.match(/[\d.]+/g).slice(0, 3).map(Number);
+  for (let hue = 0; hue < 360; hue += 15) for (const light of [.1, .41, .43, .9]) for (const grey of [true, false]) {
+    const p = palette({ hue, grey, light }), v = p.vars; assert.ok(contrast(nums(v['--accent']), nums(v['--on'])) >= 4.5, `button ${hue} ${light} ${grey}`); assert.ok(contrast(nums(v['--ink']), nums(v['--tint'])) >= 7, `text ${hue} ${light}`);
+  }
+  const fill = (b, g, r) => Buffer.from(Array.from({ length: 64 }, () => [b, g, r, 255]).flat());
+  assert.ok(Math.abs(dominant(fill(20, 20, 220)).hue - 0) < 16); assert.ok(Math.abs(dominant(fill(220, 60, 20)).hue - 228) < 16); assert.equal(dominant(fill(90, 90, 90)).grey, true);
+});

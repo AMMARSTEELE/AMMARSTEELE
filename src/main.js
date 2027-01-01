@@ -1,23 +1,27 @@
 const { app, BrowserWindow, ipcMain, screen, globalShortcut, shell, nativeImage, Tray, Menu, net } = require('electron');
 const fs = require('node:fs'), path = require('node:path'), osm = require('node:os'), { execFile } = require('node:child_process'), { pathToFileURL } = require('node:url'), crypto = require('node:crypto');
-const { Helper } = require('./helper'), { calc } = require('./calc'), { dockItems, rank, defaultPins } = require('./apps');
+const { Helper } = require('./helper'), { calc } = require('./calc'), { dockItems, rank, defaultPins } = require('./apps'), { dominant, palette } = require('./palette');
 
 const WIN = process.platform === 'win32', ROOT = path.join(__dirname, '..');
 if (process.env.MENISCUS_DATA) app.setPath('userData', process.env.MENISCUS_DATA);
 if (!app.requestSingleInstanceLock()) app.exit();
-app.commandLine.appendSwitch('renderer-process-limit', '1'); // every window shares one page process instead of one each
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion'); // otherwise widgets freeze after the launcher has covered them
 const DATA = app.getPath('userData'), ICONS = path.join(DATA, 'icons'), CFG = path.join(DATA, 'settings.json');
 fs.mkdirSync(ICONS, { recursive: true });
 
 const DEFAULT = {
   theme: 'silver', tinted: false, dockSize: 56, magnify: true, autohide: false, replaceTaskbar: true, island: true, h24: false, city: null, units: 'c',
-  pins: null, originalWallpaper: null, notes: '',
-  widgets: { clock: { on: true, x: 32, y: 32 }, weather: { on: true, x: 216, y: 32 }, calendar: { on: true, x: 32, y: 216 }, music: { on: true, x: 32, y: 400 }, system: { on: true, x: 216, y: 216 }, battery: { on: false, x: 400, y: 32 }, notes: { on: false, x: 400, y: 216 } },
+  pins: null, originalWallpaper: null, notes: '', mode: null, focusMins: 25, autoSaver: true,
+  widgets: { clock: { on: true, x: 32, y: 32 }, weather: { on: true, x: 216, y: 32 }, calendar: { on: true, x: 32, y: 216 }, music: { on: true, x: 32, y: 400 }, system: { on: true, x: 216, y: 216 }, battery: { on: false, x: 400, y: 32 }, notes: { on: false, x: 400, y: 216 }, timer: { on: true, x: 400, y: 400 } },
 };
 const THEMES = ['silver', 'blue', 'pink', 'black'];
-const FIRST = !fs.existsSync(CFG);
-const S = (() => { let j = {}; try { j = JSON.parse(fs.readFileSync(CFG, 'utf8')); } catch {} const w = { ...DEFAULT.widgets }; for (const k in w) w[k] = { ...w[k], ...(j.widgets || {})[k] }; return { ...DEFAULT, ...j, widgets: w }; })();
+const MODES = {
+  focus: { name: 'Focus', icon: 'timer', autohide: true, widgets: ['clock', 'timer'] },
+  gaming: { name: 'Gaming', icon: 'gamepad-2', autohide: true, light: true, widgets: [] },
+  saver: { name: 'Battery saver', icon: 'leaf', light: true },
+};
+const unplaced = new Set();
+const S = (() => { let j = {}; try { j = JSON.parse(fs.readFileSync(CFG, 'utf8')); } catch {} const w = { ...DEFAULT.widgets }; for (const k in w) if (!(j.widgets || {})[k]) unplaced.add(k); if (j.mode === 'focus') j.mode = null; for (const k in w) w[k] = { ...w[k], ...(j.widgets || {})[k] }; return { ...DEFAULT, ...j, widgets: w }; })();
 let saveT; const writeCfg = () => { fs.writeFileSync(CFG + '.tmp', JSON.stringify(S, null, 2)); fs.renameSync(CFG + '.tmp', CFG); };
 const save = () => { clearTimeout(saveT); saveT = setTimeout(writeCfg, 300); };
 
@@ -25,11 +29,29 @@ const helper = WIN ? new Helper(app.isPackaged ? path.join(process.resourcesPath
 const st = { apps: [], windows: [], fg: 0, full: false, covered: false, media: null, wall: null, volume: null, peek: false, icons: {}, net: 'off', weather: null, sys: null };
 const wins = {}; let quitting = false, files = new Set(), lastFg = 0;
 
+// ---------- modes ----------
+// What is actually in force: the person's settings, adjusted by the current mode.
+const fx = () => { const m = MODES[S.mode] || {}; return { mode: S.mode, name: m.name || null, icon: m.icon || null, autohide: S.autohide || !!m.autohide, magnify: S.magnify && !m.light, light: !!m.light, widgets: m.widgets || null }; };
+let toastT, timerT, toasts = 0;
+function toast(text, icon, ms = 2600) { st.toast = { text, icon, n: ++toasts }; clearTimeout(toastT); toastT = setTimeout(() => { st.toast = null; push(); }, ms); push(); }
+function armTimer() {
+  clearTimeout(timerT); const t = st.timer; if (!t || t.paused) return;
+  timerT = setTimeout(() => { if (st.timer !== t) return; if (Date.now() < t.end - 500) return armTimer(); setMode(null, true); toast(`Focus done. ${Math.round(t.total / 60000)} minutes.`, 'timer', 7000); }, Math.max(0, t.end - Date.now()));
+}
+function setMode(m, quiet) {
+  m = m && Object.hasOwn(MODES, m) ? m : null; const was = S.mode; if (m === was) return; S.mode = m; st.autoSaver = false;
+  if (m === 'focus') { const total = S.focusMins * 60000; st.timer = { total, end: Date.now() + total, left: total, paused: false }; } else st.timer = null;
+  armTimer(); save(); if (!quiet) toast(MODES[m || was].name + (m ? ' on' : ' off'), MODES[m || was].icon);
+  const w = wins.widgets, want = wanted('widgets'); // Gaming lets the widget window go completely
+  if (!want && w && !w.isDestroyed()) w.destroy(); else if (want && (!w || w.isDestroyed())) overlay('widgets');
+  helper.call('pace', { ms: fx().light ? 1800 : 600 }).catch(() => {}); layout();
+}
+
 // ---------- state ----------
 const disp = () => screen.getPrimaryDisplay();
 const view = () => ({
   settings: { ...S, login: WIN && app.isPackaged ? app.getLoginItemSettings().openAtLogin : false }, media: st.media, wall: st.wall, lum: st.lum ?? .8, volume: st.volume, peek: st.peek, full: st.full, covered: st.covered, net: st.net, weather: st.weather, sys: st.sys,
-  screen: disp().bounds, dock: dockItems(S.pins || [], st.windows, st.apps).map(d => ({ ...d, icon: st.icons[d.id] || null, front: d.windows.some(w => w.hwnd === st.fg) })),
+  fx: fx(), timer: st.timer, toast: st.toast, auto: st.auto, screen: disp().bounds, dock: dockItems(S.pins || [], st.windows, st.apps).map(d => ({ ...d, icon: st.icons[d.id] || null, front: d.windows.some(w => w.hwnd === st.fg) })),
   front: (dockItems([], st.windows.filter(w => w.hwnd === st.fg), st.apps)[0] || {}).name || 'Desktop', shortcut: st.shortcut,
 });
 let pushT; const push = () => { if (!pushT) pushT = setTimeout(() => { pushT = 0; const v = view();
@@ -38,35 +60,45 @@ let pushT; const push = () => { if (!pushT) pushT = setTimeout(() => { pushT = 0
   } }, 16); };
 
 // ---------- windows ----------
-const BAR = 34, dockPad = () => S.autohide ? 0 : S.dockSize + 30;
+const BAR = 34, dockPad = () => fx().autohide ? 0 : S.dockSize + 30;
 function bounds(name) {
   const { x, y, width: w, height: h } = disp().bounds, c = (ww, hh, yy) => ({ x: Math.round(x + (w - ww) / 2), y: yy, width: ww, height: hh });
   return { bar: { x, y, width: w, height: 220 }, dock: { x, y: y + h - 380, width: w, height: 380 }, widgets: { x, y: y + BAR, width: w, height: h - BAR - (S.dockSize + 30) },
     control: { x: x + w - 372, y: y + BAR + 4, width: 364, height: Math.min(600, h - 60) }, menu: { x: x + 4, y: y + BAR + 2, width: 268, height: 372 },
     search: c(700, 500, y + Math.round(h * .17)), launchpad: { x, y, width: w, height: h }, settings: c(860, Math.min(660, h - 80), y + 60) }[name];
 }
-function make(name, o = {}) {
-  const w = wins[name] = new BrowserWindow({
+// The search window is always loaded, so it opens the others with window.open. That way they all
+// live in its process; separate BrowserWindows would cost one process each.
+const options = name => ({
     ...bounds(name), show: false, frame: false, transparent: true, resizable: false, maximizable: false, minimizable: false, fullscreenable: false, skipTaskbar: true, hasShadow: false, roundedCorners: false, title: 'Meniscus ' + name,
-    icon: path.join(ROOT, 'assets/icon.png'), ...o, webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, backgroundThrottling: !['bar', 'dock', 'widgets'].includes(name) },
-  });
-  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); w.webContents.on('will-navigate', e => e.preventDefault());
-  w.loadFile(path.join(__dirname, 'ui/index.html'), { query: { view: name } });
+    icon: path.join(ROOT, 'assets/icon.png'), focusable: !['bar', 'dock', 'widgets'].includes(name), webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, backgroundThrottling: !['bar', 'dock', 'widgets', 'search'].includes(name) },
+});
+const PAGE = path.join(__dirname, 'ui/index.html'), opening = {};
+async function make(name) {
+  if (name === 'search') { const w = new BrowserWindow(options(name)); setup(name, w); await w.loadFile(PAGE, { query: { view: name } }); return w; }
+  return new Promise((ok, no) => { opening[name] = ok; wins.search.webContents.executeJavaScript(`void window.open(${JSON.stringify(pathToFileURL(PAGE).href + '?view=' + name)}, ${JSON.stringify(name)})`, true).catch(no); });
+}
+function setup(name, w) {
+  wins[name] = w;
+  w.webContents.setWindowOpenHandler(({ frameName: n }) => name === 'search' && opening[n] ? { action: 'allow', outlivesOpener: true, overrideBrowserWindowOptions: options(n) } : { action: 'deny' });
+  if (name === 'search') w.webContents.on('did-create-window', (c, { frameName: n }) => { const ok = opening[n]; delete opening[n]; setup(n, c); ok(c); });
+  w.webContents.on('will-navigate', e => { if (w.webContents.getURL() || e.url !== pathToFileURL(PAGE).href + '?view=' + name) e.preventDefault(); }); // its own page once, then nowhere
   w.webContents.on('did-finish-load', () => { w.sent = null; push(); });
   w.webContents.on('render-process-gone', () => { if (!quitting && !w.isDestroyed()) w.webContents.reload(); });
-  return w;
 }
-function overlay(name) { // always there, clicks fall through the empty parts
-  const w = make(name, { focusable: false });
+const loaded = w => new Promise(r => { if (!w.webContents.isLoading() && w.webContents.getURL().includes('view=')) return r(); w.webContents.once('did-finish-load', r); w.once('closed', r); });
+const wanted = name => name !== 'widgets' || !fx().widgets || fx().widgets.length > 0;
+async function overlay(name) { // always there, clicks fall through the empty parts
+  const w = await make(name);
   w.setIgnoreMouseEvents(true, { forward: true });
   if (name !== 'widgets') w.setAlwaysOnTop(true, 'pop-up-menu');
-  w.once('ready-to-show', () => { w.showInactive(); if (name === 'widgets') pinWidgets(); });
-  w.on('closed', () => { if (!quitting) setTimeout(() => overlay(name), 1500); }); // Explorer restarting takes desktop-owned windows with it
+  w.on('closed', () => { if (wins[name] === w) delete wins[name]; if (!quitting) setTimeout(() => { if (!wins[name] && wanted(name)) overlay(name); }, 1500); }); // Explorer restarting takes desktop-owned windows with it
+  await loaded(w); if (w.isDestroyed()) return; if (name === 'widgets' || !st.full) w.showInactive(); if (name === 'widgets') pinWidgets();
 }
 const pinWidgets = () => { const w = wins.widgets; if (WIN && w && !w.isDestroyed()) helper.call('desktop', { hwnd: Number(w.getNativeWindowHandle().readBigInt64LE()) }).catch(() => {}); };
 const hiddenAt = {};
-function panel(name) {
-  const w = make(name); if (name !== 'settings') w.setAlwaysOnTop(true, 'pop-up-menu');
+async function panel(name) {
+  const w = await make(name); if (name !== 'settings') w.setAlwaysOnTop(true, 'pop-up-menu');
   w.on('blur', () => { if (name !== 'settings' && !process.env.MENISCUS_SHOTS) hide(name); });
   w.on('close', e => { if (!quitting) { e.preventDefault(); hide(name); } });
   w.on('closed', () => { if (wins[name] === w) delete wins[name]; });
@@ -83,7 +115,7 @@ async function toggle(n, only) {
   if (!only && Date.now() - (hiddenAt[n] || 0) < 250) return; // the same click that blurred it
   for (const o of ['control', 'menu', 'search', 'launchpad']) if (o !== n) hide(o);
   clearTimeout(idle[n]); let w = wins[n];
-  if (!w || w.isDestroyed()) { w = panel(n); await new Promise(r => { w.webContents.once('did-finish-load', r); w.once('closed', r); }); if (w.isDestroyed()) return; }
+  if (!w || w.isDestroyed()) { if (opening[n]) return; w = await panel(n); await loaded(w); if (w.isDestroyed()) return; }
   w.setBounds(bounds(n)); w.sent = null; w.webContents.send('state', { ...view(), win: bounds(n), opened: n }); w.show(); w.focus(); if (n === 'control') volume({}).catch(() => {});
 }
 function layout() { for (const n in wins) if (!wins[n].isDestroyed()) wins[n].setBounds(bounds(n)); taskbar(); push(); }
@@ -92,13 +124,14 @@ function taskbar() { const k = disp().scaleFactor; return helper.call('taskbar',
 // ---------- data ----------
 async function loadWall() {
   try {
-    const cands = WIN ? [path.join(process.env.APPDATA, 'Microsoft/Windows/Themes/TranscodedWallpaper'), await helper.call('wallpaper')] : [path.join(ROOT, 'assets/walls', S.theme + '.jpg')];
+    const cands = WIN ? [path.join(process.env.APPDATA, 'Microsoft/Windows/Themes/TranscodedWallpaper'), await helper.call('wallpaper')] : [path.join(ROOT, 'assets/walls', (S.theme === 'auto' ? 'blue' : S.theme) + '.jpg')];
     for (const f of cands) {
       if (!f || !fs.existsSync(f)) continue;
       let img = nativeImage.createFromBuffer(fs.readFileSync(f)); if (img.isEmpty()) continue;
       const { width: w, height: h } = disp().bounds, s = img.getSize(), k = Math.max(w / s.width, h / s.height); // cover, like Windows "Fill"
       img = img.resize({ width: Math.ceil(s.width * k), height: Math.ceil(s.height * k) }); const r = img.getSize();
       img = img.crop({ x: (r.width - w) >> 1, y: (r.height - h) >> 1, width: w, height: h });
+      st.auto = palette(dominant(img.resize({ width: 48, height: 27 }).toBitmap()));
       const c = img.resize({ width: 1, height: 1, quality: 'best' }).toBitmap(); st.lum = (c[2] * .299 + c[1] * .587 + c[0] * .114) / 255; // text stays readable on any wallpaper
       const out = path.join(DATA, 'wall.jpg'); fs.writeFileSync(out, img.toJPEG(88)); st.wall = pathToFileURL(out).href + '?' + Date.now(); return push();
     }
@@ -143,7 +176,7 @@ const launch = id => {
 };
 const uri = u => WIN && execFile('explorer.exe', [u], () => {});
 const LINKS = { wifi: 'ms-settings:network-wifi', bluetooth: 'ms-settings:bluetooth', display: 'ms-settings:display', sound: 'ms-settings:sound', focus: 'ms-settings:quiethours', screenshot: 'ms-screenclip:', project: 'ms-settings-connectabledevices:devicediscovery', settings: 'ms-settings:', bin: 'shell:RecycleBinFolder', about: 'ms-settings:about' };
-const ACTIONS = [['Lock screen', 'lock'], ['Sleep', 'sleep'], ['Switch light or dark mode', 'dark'], ['Take a screenshot', 'link:screenshot'], ['Windows Settings', 'link:settings'], ['Recycle Bin', 'link:bin'], ['Meniscus Settings', 'open:settings'], ['Show or hide the Windows taskbar', 'peek'], ['Quit Meniscus', 'quit']];
+const ACTIONS = [['Lock screen', 'lock'], ['Sleep', 'sleep'], ['Switch light or dark mode', 'dark'], ['Take a screenshot', 'link:screenshot'], ['Windows Settings', 'link:settings'], ['Recycle Bin', 'link:bin'], ['Meniscus Settings', 'open:settings'], ['Show or hide the Windows taskbar', 'peek'], ['Focus mode', 'mode:focus'], ['Gaming mode', 'mode:gaming'], ['Battery saver mode', 'mode:saver'], ['Quit Meniscus', 'quit']];
 
 // ---------- calls the UI may make ----------
 const H = {
@@ -177,7 +210,15 @@ const H = {
   openFile: p => { if (files.has(p)) { hide('search'); return shell.openPath(p); } },
   web: q => { hide('search'); return shell.openExternal('https://www.google.com/search?q=' + encodeURIComponent(String(q))); },
   copy: t => { require('electron').clipboard.writeText(String(t)); hide('search'); },
-  act: k => { hide('search'); hide('menu'); if (k.startsWith('link:')) return H.link(k.slice(5)); if (k.startsWith('open:')) return H.open(k.slice(5)); return { lock: () => helper.call('lock'), sleep: () => helper.call('sleep'), dark: () => H.dark(true), peek: () => H.peek(), quit: () => app.quit() }[k]?.(); },
+  act: k => { hide('search'); hide('menu'); if (k.startsWith('link:')) return H.link(k.slice(5)); if (k.startsWith('mode:')) return H.mode(k.slice(5)); if (k.startsWith('open:')) return H.open(k.slice(5)); return { lock: () => helper.call('lock'), sleep: () => helper.call('sleep'), dark: () => H.dark(true), peek: () => H.peek(), quit: () => app.quit() }[k]?.(); },
+  mode: m => setMode(S.mode === m ? null : m), // choosing the current mode again turns it off
+  timer: k => {
+    const t = st.timer; if (k === 'start') return setMode('focus'); if (!t) return; if (k === 'stop') return setMode(null);
+    st.timer = t.paused ? { ...t, paused: false, end: Date.now() + t.left } : { ...t, paused: true, left: Math.max(0, t.end - Date.now()) }; armTimer(); push();
+  },
+  battery: ({ level, charging } = {}) => {
+    if (!S.autoSaver) return; if (!charging && level <= .2 && !S.mode) { setMode('saver'); st.autoSaver = true; } else if (charging && S.mode === 'saver' && st.autoSaver) setMode(null);
+  },
   power: k => { const a = { restart: '/r', shutdown: '/s', signout: '/l' }[k]; if (a && WIN) execFile('shutdown.exe', k === 'signout' ? [a] : [a, '/t', '0'], () => {}); },
   quit: () => app.quit(),
   peek: () => { st.peek = !st.peek; push(); return taskbar(); },
@@ -187,7 +228,7 @@ const H = {
   radios: a => helper.call('radios', a && ['WiFi', 'Bluetooth'].includes(a.kind) ? { kind: a.kind, on: !!a.on } : {}),
   async dark(flip) { const d = await helper.call('dark'); return flip ? helper.call('dark', { set: !d }) : d; },
   set(p) {
-    const ok = { theme: v => THEMES.includes(v), tinted: 'boolean', dockSize: v => v >= 40 && v <= 80, magnify: 'boolean', autohide: 'boolean', replaceTaskbar: 'boolean', island: 'boolean', h24: 'boolean', units: v => v === 'c' || v === 'f', notes: v => typeof v === 'string' && v.length < 20000 };
+    const ok = { theme: v => v === 'auto' || THEMES.includes(v), autoSaver: 'boolean', focusMins: v => Number.isInteger(v) && v >= 5 && v <= 90, tinted: 'boolean', dockSize: v => v >= 40 && v <= 80, magnify: 'boolean', autohide: 'boolean', replaceTaskbar: 'boolean', island: 'boolean', h24: 'boolean', units: v => v === 'c' || v === 'f', notes: v => typeof v === 'string' && v.length < 20000 };
     for (const k in p) if (ok[k] && (typeof ok[k] === 'string' ? typeof p[k] === ok[k] : ok[k](p[k]))) S[k] = p[k];
     save(); if ('dockSize' in p || 'autohide' in p || 'replaceTaskbar' in p) layout(); if ('units' in p) loadWeather(); if (!WIN && 'theme' in p) loadWall(); push();
   },
@@ -235,12 +276,13 @@ app.on('before-quit', async e => {
   clearTimeout(saveT); try { writeCfg(); } catch {} globalShortcut.unregisterAll(); await helper.stop(); quitting = 'done'; app.quit();
 });
 app.whenReady().then(async () => {
-  if (FIRST) for (const w of Object.values(S.widgets)) w.x = disp().bounds.width - 32 - 352 - 32 + w.x - (w.x >= 400 ? 552 : 0); // right side, clear of the desktop icons
+  for (const k of unplaced) { const w = S.widgets[k]; w.x = disp().bounds.width - 32 - 352 - 32 + w.x - (w.x >= 400 ? 552 : 0); } // right side, clear of the desktop icons
   helper.start(); await taskbar(); await loadWall();
-  for (const n of ['widgets', 'dock', 'bar']) overlay(n);
-  panel('search'); // the others are made when first opened and let go a minute after closing
+  await panel('search'); for (const n of ['widgets', 'dock', 'bar']) if (wanted(n)) overlay(n);
+  if (S.mode) helper.call('pace', { ms: 1800 }).catch(() => {});
+  // the others are made when first opened and let go a minute after closing
   st.shortcut = ['Alt+Space', 'Control+Space', 'Control+Alt+Space'].find(k => { try { return globalShortcut.register(k, () => toggle('search')); } catch { return false; } }) || null;
-  globalShortcut.register('Control+Alt+T', () => H.peek()); globalShortcut.register('Control+Alt+Q', () => app.quit());
+  globalShortcut.register('Control+Alt+T', () => H.peek()); globalShortcut.register('Control+Alt+M', () => { const k = [null, ...Object.keys(MODES)]; setMode(k[(k.indexOf(S.mode) + 1) % k.length]); }); globalShortcut.register('Control+Alt+Q', () => app.quit());
   const tray = global.tray = new Tray(nativeImage.createFromPath(path.join(ROOT, 'assets/icon.png')).resize({ width: 32, height: 32 })); tray.setToolTip('Meniscus');
   tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Settings', click: () => toggle('settings', true) }, { label: 'Quit and restore taskbar', click: () => app.quit() }]));
   screen.on('display-metrics-changed', () => { layout(); loadWall(); }); screen.on('display-added', layout); screen.on('display-removed', layout);
@@ -249,6 +291,6 @@ app.whenReady().then(async () => {
   setInterval(() => { if (shown('control')) volume({}).catch(() => {}); }, 3000);
   sys(); setInterval(() => { if (!st.covered && S.widgets.system.on) sys(); }, 3000); loadWeather(); setInterval(loadWeather, 20 * 60000);
   if (WIN) fs.watchFile(path.join(process.env.APPDATA, 'Microsoft/Windows/Themes/TranscodedWallpaper'), { interval: 3000 }, loadWall);
-  if (process.env.MENISCUS_USAGE && !app.isPackaged) require('../test/usage').run({ helper, st });
+  if (process.env.MENISCUS_USAGE && !app.isPackaged) require('../test/usage').run({ helper, st, H });
   if (process.env.MENISCUS_SHOTS && !app.isPackaged) require('../test/shots').run({ app, wins, toggle, H, helper, st, S });
 });

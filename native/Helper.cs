@@ -129,7 +129,7 @@ static class Helper {
     if (a.Length > 0) int.TryParse(a[0], out own);
     var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
     var pump = new Thread(Pump) { IsBackground = true }; pump.Start(); ready.WaitOne(3000);
-    Loop(WatchWindows, 600); Loop(WatchMedia, 1500);
+    Loop(WatchWindows, () => pace); Loop(WatchMedia, () => Math.Max(1500, pace * 2));
     string line;
     while ((line = input.ReadLine()) != null) {
       Dictionary<string, object> m;
@@ -146,8 +146,9 @@ static class Helper {
     hide = false; Restore();
     return 0;
   }
-  static void Loop(Action f, int ms) {
-    var t = new Thread(() => { while (true) { try { f(); } catch { } Thread.Sleep(ms); } });
+  static volatile int pace = 600;
+  static void Loop(Action f, Func<int> ms) {
+    var t = new Thread(() => { while (true) { try { f(); } catch { } Thread.Sleep(ms()); } });
     t.IsBackground = true; t.SetApartmentState(ApartmentState.MTA); t.Start();
   }
 
@@ -157,6 +158,7 @@ static class Helper {
     Func<IntPtr> h = () => new IntPtr(Convert.ToInt64(m["hwnd"]));
     switch (cmd) {
       case "ping": return "pong";
+      case "pace": pace = Math.Max(300, Math.Min(5000, n("ms"))); return pace;
       case "taskbar": padTop = n("top"); padBottom = n("bottom"); peek = (bool)m["peek"]; if ((bool)m["hide"]) Hide(); else { hide = false; Restore(); } return TaskbarVisible();
       case "taskbarVisible": return TaskbarVisible();
       case "workarea": var wa = Work(); return new[] { wa.L, wa.T, wa.R, wa.B };
@@ -192,7 +194,7 @@ static class Helper {
       File.WriteAllText(StateFile, string.Join(" ", new[] { BarState(), w.L, w.T, w.R, w.B }));
     }
     hide = true;
-    for (int i = 0; i < 8; i++) { Enforce(); if (peek) break; Thread.Sleep(120); }
+    for (int i = 0; i < 8; i++) { Enforce(); if (peek) break; Thread.Sleep(60); if (i > 1 && !TaskbarVisible()) break; }
   }
   static void Enforce() {
     if (!hide) return;

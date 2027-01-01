@@ -1,7 +1,7 @@
 {
   "name": "meniscus",
   "productName": "Meniscus",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A glass dock, menu bar, search, control center and desktop widgets for Windows 11",
   "author": "ammarsteele",
   "private": true,

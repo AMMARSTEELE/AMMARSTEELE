@@ -28,9 +28,10 @@ const Glass = (() => {
   function sync(host) {
     const p = panes.get(host); if (!p) return; if (!host.isConnected && p.seen) { p.ro.disconnect(); p.f.remove(); panes.delete(host); return; }
     const w = host.offsetWidth, h = host.offsetHeight; if (!w || !env) return; p.seen = true; const r = host.getBoundingClientRect();
-    p.back.style.backgroundPosition = `${-(r.left + env.x - PAD)}px ${-(r.top + env.y - PAD)}px`;
+    const up = +host.dataset.rise || 0; // how far the pane reaches above its box
+    p.back.style.backgroundPosition = `${-(r.left + env.x - PAD)}px ${-(r.top - up + env.y - PAD)}px`;
     if (w !== p.w || h !== p.h) {
-      p.w = w; p.h = h; p.img.setAttribute('width', w); p.img.setAttribute('height', h);
+      p.w = w; p.h = h; p.img.setAttribute('width', w); p.img.setAttribute('height', h); p.img.setAttribute('y', PAD + up);
       clearTimeout(p.t); p.t = setTimeout(() => { const key = w + 'x' + h; if (p.drawn === key) return; p.drawn = key; p.img.setAttribute('href', map(w, h, parseFloat(getComputedStyle(host).borderTopLeftRadius) || 0)); }, p.drawn ? 120 : 0);
     }
   }
@@ -38,6 +39,7 @@ const Glass = (() => {
     const e = { x: s.win.x - s.screen.x, y: s.win.y - s.screen.y, w: s.screen.width, h: s.screen.height, wall: s.wall }, k = JSON.stringify(e); if (env && env.k === k) return; env = { ...e, k };
     const d = document.documentElement.style; d.setProperty('--wall', s.wall ? `url("${s.wall}")` : 'var(--fallback)'); d.setProperty('--sw', e.w + 'px'); d.setProperty('--sh', e.h + 'px'); all();
   }
+  addEventListener('animationend', () => all()); // positions measured mid-animation are slightly off
   const all = () => { for (const h of panes.keys()) sync(h); };
   return { add, sync, all, setEnv };
 })();
